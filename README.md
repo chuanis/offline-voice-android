@@ -1,88 +1,61 @@
-# Aegis Voice - Titan V13 Core
+# Aegis Voice — Titan V13 Core
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-![100% Offline](https://img.shields.io/badge/Status-100%25%20Offline-success)
-![Privacy First](https://img.shields.io/badge/Privacy-Absolute-blue)
+The on-device offline speech transcription engine behind **Aegis Offline AI Keyboard**. Built on the architectural foundation of patent **CN 122201305 A** — asynchronous dual-track inference with timestamp-anchored UI replacement.
 
-The world's most hardcore, entirely on-device offline AI voice transcription engine. Engineered for absolute privacy and ultra-long professional meetings, this project is built upon the architectural foundation of Patent CN 122201305 A.
+Everything runs on local silicon. No network is used at any point, for any feature.
 
----
+## Capabilities
 
-## 💎 The $299 Value Proposition 
+- **Continuous dictation** — up to 200 minutes of real-time transcription without dropping a syllable.
+- **Offline Studio (batch)** — import MP3/MP4 files and transcribe up to 500 minutes in a single session.
+- **Local lexicon** — a locally stored dictionary of over 1 million English words across four domains: General, Tech, Legal, Business.
+- **Compute Dashboard** — reports queue depth and shows exactly how far behind real time the engine is on a given device.
+- **Hot-word injection** — user-supplied terms override the decoder graph without touching the acoustic model.
 
-The commercial release of this architecture is currently live on Google Play as **[Aegis Offline AI Keyboard](https://play.google.com/store/apps/details?id=com.aegis.voice&pli=1)**, priced at **$299 USD**. 
+## Platform and requirements
 
-![Aegis Keyboard Interface](docs/aegis01.png)
+| Item | Requirement |
+| --- | --- |
+| Chipset | Snapdragon 8 Gen 3 or above |
+| Memory | 12 GB LPDDR5X |
+| OS | Android 14 or above |
+| Language | English |
 
-**Why $299?** 
-Mainstream transcription apps trap you in endless monthly subscriptions and secretly upload your highly sensitive boardroom audio to their cloud servers. Aegis changes the paradigm:
-* **One-Time Purchase, Lifetime Access:** No recurring fees.
-* **1-Million-Word Local Lexicon:** We have integrated a colossal, locally-stored dictionary containing over 1 million English words. The engine allows you to dynamically switch between four highly specialized domains: **General, Tech, Legal, and Business**. This massive foundational vocabulary is the secret weapon behind our high-precision output.
-* **Real-Time Dictation:** Continuously transcribe for up to **200 minutes** without dropping a syllable.
-* **Offline Studio (Batch Processing):** Import heavy MP3/MP4 files and transcribe up to **500 minutes** in a single session. 
-* **Zero-Network Policy:** 100% of the compute happens on your physical silicon. As long as your device has battery, Aegis is on duty 24/7.
+The chipset floor exists because of NPU throughput, not the operating system. This is a streaming pipeline: audio arrives at the speed of speech, and the engine must at least match that rate. On a flagship NPU it comfortably outruns real time, so the queue is already empty when recording stops and the final text renders within one to two seconds.
 
-> **Our Open Source Mission:** 
-> We are open-sourcing the Titan V13 Core under the MIT License. If you are a developer, you are free to clone, compile, and integrate this architecture at no cost. If setting up the build environment is too much of a hassle, we welcome you to support our work by downloading the official, ready-to-use app from Google Play.
+On weaker silicon the queue does not drain, it accumulates. A device processing at half of real time will still hold 90 minutes of unprocessed audio after a three-hour recording, and need roughly another three hours to clear it. The engine does not crash and the app does not lose data while it is open — but the transcription stays incomplete if the process is killed before the queue empties.
 
----
+## Architecture
 
-## 🎯 Capabilities & Language Boundaries
+Strict physical isolation between three layers:
 
-* **English ONLY:** To maintain the highest possible accuracy and build the ultimate contextual magnetic field for the underlying LLM, this engine is strictly dedicated to the English language (No Chinese or multi-language support is included in this build).
-* **Conservative Marketing, Aggressive Delivery:** We officially advertise an accuracy rate of 82%. However, driven by our proprietary C++ `FuzzyMatch` engine, the 1-million-word domain lexicons, and local VIP Hotword injection, the real-world accuracy consistently hits **92%**.
+1. **Java/Kotlin UI layer**
+2. **C++ compute and cryptography layer**
+3. **Encrypted assets**
 
----
+Fast track (CPU) streams draft text to the screen at millisecond latency. Slow track (NPU) runs the large on-device model in the background. When the slow track finalizes a slice, the replacement engine looks up the draft's screen position by global timestamp and overwrites it in place. Memory stays constant because a slice's inference cache is released only after the next slice's final text reaches the screen.
 
-## 🎛️ Hardware Requirements & The Compute Dashboard
+## The 180 MB encrypted asset package
 
-Aegis handles hardware disparity elegantly through its built-in **Compute Dashboard**. 
+The ~180 MB package holding the acoustic models and the 1-million-word lexicon is encrypted. The decryption logic is fully visible in the open-sourced C++ layer; if you want to unpack or modify those files, reverse-engineer the mechanism from the source. No further documentation on the encryption scheme is provided here.
 
-* **Flagship Devices (Snapdragon 8 Gen 3, Gen 4, Gen 5):** 
-  True real-time performance. If you record a 1-hour meeting and hit stop, the final text is fully processed and rendered on your screen within 1 to 2 seconds. The NPU easily outpaces human speech.
-* **Legacy & Mid-Range Devices (Snapdragon 8 Gen 2 and below):** 
-  **It will NEVER crash.** However, the NPU/CPU compute cannot keep up with real-time speech. The Dashboard will indicate a backlog (e.g., "100 slices pending"). If you record for 1 hour, it may take an additional hour for the background queue to clear after you stop the mic. 
-* **The Verdict:** The engine is immortal. It will eventually finish the job without OOM (Out of Memory) crashes, but your hardware dictates your speed.
+If you do not intend to modify the assets, drop the package into the project as instructed — the engine decrypts in memory at runtime.
 
----
+## Qualcomm QNN NPU setup
 
-## 📂 Engineering Architecture
+This project supports Qualcomm Hexagon DSP/NPU acceleration. The official `.so` binaries cannot be redistributed here because of Qualcomm's licensing terms.
 
-Aegis enforces strict physical isolation between the Java/Kotlin UI layer, the C++ compute/cryptography layer, and the encrypted assets.
+1. Download the Qualcomm Neural Network (QNN) SDK from the Qualcomm Developer Network.
+2. Place the required binaries (`libQnnHtp.so`, `libQnnSystem.so`) as shown in the blueprints.
 
-![Project Structure Tree](docs/project_structure_tree.png)
+`CMakeLists.txt` carries an auto-detection shield: without those binaries the engine downgrades to CPU/GPU execution and the build still succeeds.
 
----
+## HarmonyOS counterpart
 
-## 🔒 The 180MB Encrypted Assets (Models & Lexicons)
+The same architecture ships on HarmonyOS NEXT as **Fanxing Buyu Input Method** (Huawei AppGallery), tuned for Chinese out-of-vocabulary hot words. It carries no hardware gate: the Mate 60, the lowest device that runs HarmonyOS NEXT, has been tested.
 
-The ~180MB asset package required to run this engine—which houses our core AI models and the aforementioned 1-million-word dictionary—is **strictly encrypted**. 
+## License
 
-To the open-source community: The cryptography logic is completely visible within our open-sourced C++ layer. If you wish to understand, unpack, or modify these files, you can reverse-engineer the decryption mechanism directly from the source code. We will not provide further documentation on the encryption scheme here. 
+MIT. See `LICENSE`.
 
-If you do not intend to tamper with the assets, simply drop the package into the project as instructed. The application's internal engine will automatically execute on-the-fly decryption in memory during runtime.
-
----
-
-## ⚙️ Qualcomm QNN NPU Setup (Unlocking Maximum Power)
-
-This project natively supports Qualcomm's Hexagon DSP/NPU hardware acceleration. However, due to Qualcomm's proprietary licensing, **we cannot distribute the official `.so` binaries in this repository.**
-
-To unleash the full power of the NPU:
-1. Download the official Qualcomm Neural Network (QNN) SDK from the Qualcomm Developer Network.
-2. Extract and place the required binaries (e.g., `libQnnHtp.so`, `libQnnSystem.so`) exactly as shown in the blueprints below:
-
-![QNN Binaries Location 01](docs/qnn_binaries_location01.png)
-![QNN Binaries Location 02](docs/qnn_binaries_location02.png)
-
-> **Note:** Our `CMakeLists.txt` is equipped with an auto-detection shield. If you do not provide these QNN binaries, the engine will safely and automatically downgrade to CPU/GPU execution without throwing build errors.
-
----
-
-## ⚖️ License
-
-This project is open-sourced under the **MIT License**. 
-
-You are free to use, modify, and distribute this software in personal or commercial projects, provided that the original copyright notice and permission notice are included in all copies or substantial portions of the software. 
-
-*Thank you for supporting the pursuit of true on-device AI and absolute privacy.*
+Copyright (c) 2026 Lucas Y.C. Wang
